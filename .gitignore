@@ -1,0 +1,8 @@
+node_modules/
+videos/*
+!videos/.gitkeep
+data/*
+!data/.gitkeep
+*.log
+.DS_Store
+Thumbs.db
