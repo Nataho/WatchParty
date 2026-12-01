@@ -28,9 +28,10 @@ const EPISODE_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivi
 const BASE_PATH = normalizeBasePath(process.env.WATCHPARTY_BASE_PATH);
 const PUBLIC_URL = normalizePublicUrl(process.env.WATCHPARTY_PUBLIC_URL, BASE_PATH);
 const BASE_HREF = `${BASE_PATH || ''}/`;
+const ADMIN_COOKIE_PATH = cookiePathFor(BASE_PATH, PUBLIC_URL);
 const PUBLIC_CONFIG = { basePath: BASE_PATH, publicUrl: PUBLIC_URL };
-const INDEX_HTML = injectBase(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'));
-const ADMIN_HTML = injectBase(fs.readFileSync(path.join(PUBLIC_DIR, 'admin.html'), 'utf8'));
+const INDEX_HTML = injectBase(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'), 'app');
+const ADMIN_HTML = injectBase(fs.readFileSync(path.join(PUBLIC_DIR, 'admin.html'), 'utf8'), 'admin');
 
 fs.mkdirSync(VIDEOS_DIR, { recursive: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -303,15 +304,14 @@ app.post('/api/admin/login', async (req, res) => {
 });
 
 app.post('/api/admin/logout', (req, res) => {
-  const token = getCookie(req, 'wp_admin');
-  adminAuth.destroySession(token);
-  res.clearCookie('wp_admin', { path: BASE_PATH || '/' });
+  for (const token of getCookies(req, 'wp_admin')) adminAuth.destroySession(token);
+  res.clearCookie('wp_admin', { path: ADMIN_COOKIE_PATH });
   res.json({ ok: true });
 });
 
 app.get('/api/admin/session', (req, res) => {
-  const token = getCookie(req, 'wp_admin');
-  const authenticated = adminAuth.validateSession(token);
+  const token = findAdminToken(req);
+  const authenticated = Boolean(token);
   res.json({
     authenticated,
     username: authenticated ? adminAuth.username : null,
@@ -320,8 +320,8 @@ app.get('/api/admin/session', (req, res) => {
 });
 
 function requireAdmin(req, res, next) {
-  const token = getCookie(req, 'wp_admin');
-  if (!adminAuth.validateSession(token)) {
+  const token = findAdminToken(req);
+  if (!token) {
     res.status(401).json({ error: 'Admin login required.' });
     return;
   }
@@ -590,16 +590,22 @@ function normalizePublicUrl(value, basePath) {
   }
 
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
-  if (basePath) {
-    if (pathname !== basePath) {
-      throw new Error('WATCHPARTY_PUBLIC_URL must end with WATCHPARTY_BASE_PATH.');
-    }
-  } else if (pathname !== '/') {
-    throw new Error('WATCHPARTY_PUBLIC_URL must be an origin when WATCHPARTY_BASE_PATH is empty.');
+  if (basePath && pathname !== basePath) {
+    throw new Error('WATCHPARTY_PUBLIC_URL must end with WATCHPARTY_BASE_PATH.');
   }
 
   url.pathname = pathname;
   return url.href.replace(/\/$/, '');
+}
+
+function cookiePathFor(basePath, publicUrl) {
+  if (basePath) return basePath;
+  if (!publicUrl) return '/';
+  try {
+    return new URL(publicUrl).pathname.replace(/\/+$/, '') || '/';
+  } catch {
+    return '/';
+  }
 }
 
 function stripBasePath(url) {
@@ -610,26 +616,61 @@ function stripBasePath(url) {
   return url;
 }
 
-function injectBase(html) {
+function injectBase(html, page) {
   if (!html.includes('<head>')) throw new Error('The app HTML has no <head> block.');
   const config = JSON.stringify(PUBLIC_CONFIG).replaceAll('<', '\\u003c');
-  const injection = `<base href="${BASE_HREF}">
+
+  if (BASE_PATH) {
+    const injection = `<base href="${BASE_HREF}">
+    <script>window.__WATCHPARTY__ = ${config};</script>`;
+    return html.replace('<head>', `<head>\n    ${injection}`);
+  }
+
+  // With no configured base path, let the browser use the URL it was served
+  // from. A proxy may strip a prefix (Tailscale does), so the server cannot
+  // see the path that the browser needs for assets and API calls.
+  const dynamicBase = `<script>
+    (function () {
+      var path = location.pathname || '/';
+      if (${JSON.stringify(page)} === 'admin') {
+        path = path.replace(/\\/+$/, '');
+        var index = path.lastIndexOf('/');
+        path = index < 0 ? '/' : path.slice(0, index + 1);
+      } else if (/\\/index\\.html?$/i.test(path)) {
+        path = path.replace(/\\/index\\.html?$/i, '/');
+      } else if (path.charAt(path.length - 1) !== '/') {
+        path += '/';
+      }
+      var base = document.createElement('base');
+      base.href = path;
+      document.head.insertBefore(base, document.head.firstChild);
+    })();
+  </script>`;
+  const injection = `${dynamicBase}
     <script>window.__WATCHPARTY__ = ${config};</script>`;
   return html.replace('<head>', `<head>\n    ${injection}`);
 }
 
-function getCookie(req, name) {
+function getCookies(req, name) {
   const header = req.headers.cookie;
-  if (!header) return null;
+  if (!header) return [];
+  const values = [];
   for (const part of header.split(';')) {
     const trimmed = part.trim();
     const separator = trimmed.indexOf('=');
-    if (separator < 0) continue;
-    if (trimmed.slice(0, separator) === name) {
-      return decodeURIComponent(trimmed.slice(separator + 1));
+    if (separator < 0 || trimmed.slice(0, separator) !== name) continue;
+    const value = trimmed.slice(separator + 1);
+    try {
+      values.push(decodeURIComponent(value));
+    } catch {
+      values.push(value);
     }
   }
-  return null;
+  return values;
+}
+
+function findAdminToken(req) {
+  return getCookies(req, 'wp_admin').find((token) => adminAuth.validateSession(token)) || null;
 }
 
 function setAdminCookie(req, res, token) {
@@ -637,7 +678,7 @@ function setAdminCookie(req, res, token) {
     httpOnly: true,
     sameSite: 'strict',
     secure: Boolean(req.secure),
-    path: BASE_PATH || '/',
+    path: ADMIN_COOKIE_PATH,
     maxAge: 12 * 60 * 60 * 1000,
   });
 }

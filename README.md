@@ -219,33 +219,17 @@ movie; downloading does not.
 The app runs at `/` by default. It can also live under a path such as `/watchparty` on a shared
 hostname, alongside other services.
 
-Set both variables on the server:
+When the proxy **strips** the prefix before forwarding, no base-path setting is required. The app
+derives the base path from the browser URL. Tailscale Serve/Funnel, Caddy's `handle_path`, and nginx
+with a trailing slash on `proxy_pass` all work this way.
+
+Tailscale Serve/Funnel example:
 
 ```sh
-WATCHPARTY_BASE_PATH=/watchparty
-WATCHPARTY_PUBLIC_URL=https://host.example.com/watchparty
-```
-
-- `WATCHPARTY_BASE_PATH` is the URL path the browser sees. It must start with `/`.
-- `WATCHPARTY_PUBLIC_URL` is the full public app URL and must end with the base path. It is used for
-  invite links.
-- Both are optional. Leave them unset for root hosting.
-
-The server accepts requests both with and without the prefix, so it works with proxies that strip
-the prefix and with proxies that preserve it. The browser assets, API calls, video streams, and
-WebSocket all use the configured base path.
-
-Tailscale Serve/Funnel strips the prefix:
-
-```sh
-WATCHPARTY_BASE_PATH=/watchparty \
-WATCHPARTY_PUBLIC_URL=https://phone.tailnet.ts.net/watchparty \
-sh start.sh
-
 tailscale funnel --bg --set-path=/watchparty 3210
 ```
 
-Caddy with `handle_path`:
+Caddy:
 
 ```caddy
 handle_path /watchparty* {
@@ -253,7 +237,7 @@ handle_path /watchparty* {
 }
 ```
 
-Nginx, with the trailing slash on `proxy_pass` to strip the prefix:
+Nginx:
 
 ```nginx
 location = /watchparty {
@@ -272,9 +256,27 @@ location /watchparty/ {
 }
 ```
 
+If the proxy **preserves** the prefix instead of stripping it, set:
+
+```sh
+WATCHPARTY_BASE_PATH=/watchparty
+```
+
+That also enables path-scoped admin cookies and server-side prefix normalization. The server then
+accepts both `/watchparty/api/...` and `/api/...`.
+
+`WATCHPARTY_PUBLIC_URL` is optional. Set it to the full URL users will open:
+
+```sh
+WATCHPARTY_PUBLIC_URL=https://host.example.com/watchparty
+```
+
+It is used for invite links and, when the base path is not set, for the admin cookie path. It may be
+set on its own with a stripping proxy.
+
 The proxy must forward WebSocket upgrades. For video streaming, do not enable response buffering or
-caching in front of `/api/`. The app sets the admin cookie path to the base path, so multiple
-WatchParty instances can share one hostname without sharing admin sessions.
+caching in front of `/api/`. The app scopes the admin cookie to the base path when one is configured
+or inferred from the public URL.
 
 ## Cache
 
@@ -315,9 +317,12 @@ exact paths are printed in the deployment log and by the server at startup.
 - Put MP4s in the media folder, or use the app's **/admin** upload page at `http://<phone-ip>:3210/admin`.
 - Override the locations with `WATCHPARTY_VIDEOS_DIR` and `WATCHPARTY_DATA_DIR` in the deployment's
   environment. Use absolute paths.
-- To serve it under a path, set `WATCHPARTY_BASE_PATH` and `WATCHPARTY_PUBLIC_URL` in the deployment
-  environment. HomeDroid's own Tailscale Funnel switch publishes the dashboard on `8800`, not this
-  app, so use Cloudflare Tunnel or another path-aware proxy for a public `/watchparty` route.
+- To serve it under a path, point Tailscale Serve/Funnel, Caddy, or another stripping proxy at it.
+  The app derives `/watchparty` from the browser URL, so no deployment environment is required.
+  Add `WATCHPARTY_PUBLIC_URL` if invite links should always use the public address, or
+  `WATCHPARTY_BASE_PATH` if the proxy preserves the prefix. HomeDroid's own Tailscale Funnel switch
+  publishes the dashboard on `8800`, not this app; use the Tailscale CLI in Alpine or a Cloudflare
+  Tunnel for a public route.
 - If you rename the deployment, set those environment variables to keep using the old folders.
 - Deleting the deployment removes its app folder but leaves the sibling media and data folders.
 - No wake lock is needed; HomeDroid's supervisor keeps the deployment running.
@@ -368,10 +373,12 @@ bash start-termux.sh
   guest could take over. **End party** saves the exact position.
 - **A guest has no sound**: Chrome may block autoplay until a click. The guest can press
   **Join playback** on the video.
-- **Blank page or missing assets under `/watchparty`**: set `WATCHPARTY_BASE_PATH=/watchparty` and
-  restart. The proxy path alone is not enough, and the path must match exactly.
+- **Blank page or missing assets under `/watchparty`**: if the proxy preserves the prefix, set
+  `WATCHPARTY_BASE_PATH=/watchparty` and restart. If it strips the prefix, hard-refresh first; the
+  app should derive the path from the browser URL.
 - **Party joins fail behind a reverse proxy**: forward WebSocket upgrades (`Upgrade` and
-  `Connection` headers), and do not put the app behind a path without setting the base path.
+  `Connection` headers), and make sure the proxy either strips the prefix or `WATCHPARTY_BASE_PATH`
+  matches the public path.
 - **Admin login fails**: default is `admin` / `admin123`. If it was changed and forgotten, stop the
   server, delete `config.json` from the data folder, and restart to restore the default.
 
