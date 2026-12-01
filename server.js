@@ -15,8 +15,12 @@ import { UploadManager } from './lib/uploads.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VIDEOS_DIR = path.join(__dirname, 'videos');
-const DATA_DIR = path.join(__dirname, 'data');
+const VIDEOS_DIR = path.resolve(
+  process.env.WATCHPARTY_VIDEOS_DIR?.trim() || path.join(__dirname, 'videos'),
+);
+const DATA_DIR = path.resolve(
+  process.env.WATCHPARTY_DATA_DIR?.trim() || path.join(__dirname, 'data'),
+);
 const PORT = Number(process.env.PORT || 3210);
 const HOST = process.env.HOST || '0.0.0.0';
 const OPEN_BROWSER = !process.argv.includes('--no-open') && process.env.NO_OPEN !== '1';
@@ -454,6 +458,8 @@ server.listen(PORT, HOST, () => {
     console.log(`  Network:  ${item.url}  (${item.name})`);
   }
   console.log(`  Admin:    http://localhost:${PORT}/admin`);
+  console.log(`  Videos:   ${VIDEOS_DIR}`);
+  console.log(`  Data:     ${DATA_DIR}`);
   console.log('');
   if (adminAuth.isDefaultPassword()) {
     console.log(

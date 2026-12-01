@@ -7,7 +7,8 @@ the movie library on disk.
 
 ## Requirements
 
-- Windows laptop for the `.bat` launcher. The server itself is plain Node and also runs in Termux.
+- Windows laptop for the `.bat` launcher, or an Android phone running HomeDroid. The server is plain
+  Node, so it also runs in Termux or any normal Linux environment.
 - Node.js 18 or newer: <https://nodejs.org>
 - Chrome or Edge. The cache and player are tuned for Chromium browsers.
 - Viewers on the same LAN, or on a ZeroTier/Tailscale network. No public internet exposure is required.
@@ -23,12 +24,15 @@ the movie library on disk.
 4. Guests open the link, enter a name, and choose download or stream.
 5. Anyone can press play or pause. Dragging the timeline starts a skip vote. The host can move to the next or previous episode in the folder.
 
+For HomeDroid, see [HomeDroid (phone as server)](#homedroid-phone-as-server).
+
 ## Admin (`/admin`)
 
 Open `http://localhost:3210/admin` (or the same path on your LAN/ZeroTier address).
 
 - Default login: **`admin` / `admin123`**.
-- The password is stored as a scrypt hash in `data/config.json`, not in the repository.
+- The password is stored as a scrypt hash in `config.json` in the data folder (`data/` by default),
+  not in the repository.
 - Change it from the admin topbar or the default-password banner. The login is rate-limited.
 - The admin page manages only the contents of `videos/`:
   - Create, rename, move, copy, and delete folders.
@@ -191,7 +195,7 @@ movie; downloading does not.
   guest is available. A promoted host receives a new key and continues with the existing playlist.
 - If the party ends because the host left and nobody could take over, the resume point is saved
   10 seconds before the last known position. **End party** saves the exact position.
-- Resume points live in `data/state.json`, keyed by the movie fingerprint.
+- Resume points live in `state.json` in the data folder, keyed by the movie fingerprint.
 
 ## Port and network
 
@@ -218,7 +222,42 @@ movie; downloading does not.
   best-effort storage under disk pressure. Keep some free space.
 - A 2 GB movie uses 2 GB on every viewer's disk.
 
-## Termux (phone as server)
+## HomeDroid (phone as server)
+
+HomeDroid can deploy this repository directly and supervise the Node process. Deployments replace
+the app folder on each update, so `start.sh` keeps movies and app data in sibling folders outside it.
+
+1. In HomeDroid, open **Deployments → New deployment → From Git**.
+2. Use:
+   - Name: `WatchParty`
+   - Port: `3210`
+   - Repository: `https://github.com/Nataho/WatchParty.git`
+   - Branch: `master`
+   - Runtime: **Node.js** (`auto` also detects `package.json`)
+   - Build command: leave empty
+   - Start command: `sh start.sh`
+3. Create the deployment and wait for the build to finish.
+4. Open `http://<phone-ip>:3210`.
+
+With the default deployment name, `start.sh` uses:
+
+- `/srv/watchparty-media` for the movie library
+- `/srv/watchparty-data` for admin config, resume points, uploads, and the library cache
+
+These are siblings of `/srv/watchparty`. HomeDroid deletes and replaces the app folder on redeploy,
+but not those sibling folders, so a code update does not erase your movies or resume points. The
+exact paths are printed in the deployment log and by the server at startup.
+
+- Put MP4s in the media folder, or use the app's **/admin** upload page at `http://<phone-ip>:3210/admin`.
+- Override the locations with `WATCHPARTY_VIDEOS_DIR` and `WATCHPARTY_DATA_DIR` in the deployment's
+  environment. Use absolute paths.
+- If you rename the deployment, set those environment variables to keep using the old folders.
+- Deleting the deployment removes its app folder but leaves the sibling media and data folders.
+- No wake lock is needed; HomeDroid's supervisor keeps the deployment running.
+- The Windows launcher still uses the repository's `videos/` and `data/` folders when those
+  environment variables are unset.
+
+## Termux (alternative phone server)
 
 Copy the project folder to the phone, install Termux from F-Droid, then:
 
@@ -263,7 +302,7 @@ bash start-termux.sh
 - **A guest has no sound**: Chrome may block autoplay until a click. The guest can press
   **Join playback** on the video.
 - **Admin login fails**: default is `admin` / `admin123`. If it was changed and forgotten, stop the
-  server, delete `data/config.json`, and restart to restore the default.
+  server, delete `config.json` from the data folder, and restart to restore the default.
 
 ## Project layout
 
@@ -286,6 +325,7 @@ public/js/vote-ui.js      seek vote dialog
 videos/                   movie library (gitignored)
 data/                     config, state, uploads (gitignored)
 start.bat                 Windows launcher
+start.sh                  HomeDroid/Linux launcher with persistent folders
 start-termux.sh           Termux launcher
 ```
 
