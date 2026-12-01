@@ -1,3 +1,4 @@
+import { appUrl } from './base.js';
 import { folderName, folderOptionsHtml } from './folders.js';
 import { UploadDialog } from './upload-ui.js';
 import {
@@ -22,7 +23,7 @@ const state = {
 async function adminFetch(path, { method = 'GET', body } = {}) {
   let response;
   try {
-    response = await fetch(path, {
+    response = await fetch(appUrl(path), {
       method,
       headers: {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -53,7 +54,7 @@ async function adminFetch(path, { method = 'GET', body } = {}) {
 }
 
 async function login(username, password) {
-  const response = await fetch('/api/admin/login', {
+  const response = await fetch(appUrl('/api/admin/login'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -69,7 +70,7 @@ async function login(username, password) {
 
 async function boot() {
   try {
-    const response = await fetch('/api/admin/session', {
+    const response = await fetch(appUrl('/api/admin/session'), {
       credentials: 'same-origin',
       cache: 'no-store',
     });
@@ -87,7 +88,7 @@ async function boot() {
 
 function brandMarkup() {
   return `
-    <a class="brand" href="/" target="_blank" rel="noopener">
+    <a class="brand" href="./" target="_blank" rel="noopener">
       <span class="brand-mark">${icon('play', 19)}</span>
       <span class="brand-name">WATCH<span>PARTY</span></span>
     </a>`;
@@ -136,7 +137,7 @@ function renderLogin(errorMessage = '') {
 
     try {
       await login(username.value.trim() || 'admin', password.value);
-      const response = await fetch('/api/admin/session', {
+      const response = await fetch(appUrl('/api/admin/session'), {
         credentials: 'same-origin',
         cache: 'no-store',
       });
@@ -202,7 +203,7 @@ function renderDashboard() {
             ${tree.disk?.free != null ? `${formatBytes(tree.disk.free)} free` : ''}
           </span>
           <button class="btn btn-ghost btn-sm" type="button" id="change-password-top">Change password</button>
-          <a class="btn btn-ghost btn-sm" href="/" target="_blank" rel="noopener">${icon('play')} Open app</a>
+          <a class="btn btn-ghost btn-sm" href="./" target="_blank" rel="noopener">${icon('play')} Open app</a>
           <button class="btn btn-ghost btn-sm" type="button" id="logout-button">Log out</button>
         </div>
       </header>
@@ -560,7 +561,7 @@ function openUpload() {
 
 async function logout() {
   try {
-    await fetch('/api/admin/logout', {
+    await fetch(appUrl('/api/admin/logout'), {
       method: 'POST',
       headers: { 'X-WP-Admin': '1' },
       credentials: 'same-origin',

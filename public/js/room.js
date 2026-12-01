@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { appUrl, inviteUrl as createInviteUrl, publicUrl } from './base.js';
 import { buildBlob, ensureCached, isFullyCached } from './download.js';
 import { PartySocket } from './net.js';
 import { Player } from './player.js';
@@ -205,7 +206,9 @@ export class Room {
   }
 
   async inviteUrl() {
-    let base = window.location.origin;
+    if (publicUrl) return createInviteUrl(this.code);
+
+    let origin = window.location.origin;
 
     if (isLoopbackHost(window.location.hostname)) {
       if (!this.network) {
@@ -217,10 +220,12 @@ export class Room {
           .catch(() => {});
         await this.networkPromise;
       }
-      if (this.network?.preferred) base = this.network.preferred;
+      if (this.network?.preferred) origin = this.network.preferred;
     }
 
-    return `${base.replace(/\/$/, '')}/#/party/${this.code}`;
+    const pathname = new URL(document.baseURI).pathname || '/';
+    const path = pathname.endsWith('/') ? pathname : `${pathname}/`;
+    return new URL(`#/party/${this.code}`, `${origin}${path}`).href;
   }
 
   openUpload() {
@@ -593,7 +598,7 @@ export class Room {
     this.streamTargetBytes = 0;
     this.streamBytes = 0;
     this.player = this.createPlayer();
-    this.player.setSource(`/api/videos/${encodeURIComponent(this.video.id)}/file`, {
+    this.player.setSource(appUrl(`/api/videos/${encodeURIComponent(this.video.id)}/file`), {
       preload: 'metadata',
     });
     this.player.showOverlay({
@@ -693,7 +698,7 @@ export class Room {
         if (signal.aborted) throw abortError();
         try {
           const response = await fetch(
-            `/api/videos/${encodeURIComponent(this.video.id)}/file`,
+            appUrl(`/api/videos/${encodeURIComponent(this.video.id)}/file`),
             {
               headers: { Range: `bytes=${start}-${end}` },
               signal,
@@ -758,7 +763,7 @@ export class Room {
   startStreamPlayer() {
     if (this.destroyed || this.ended) return;
     this.player = this.createPlayer();
-    this.player.setSource(`/api/videos/${encodeURIComponent(this.video.id)}/file`, {
+    this.player.setSource(appUrl(`/api/videos/${encodeURIComponent(this.video.id)}/file`), {
       preload: 'auto',
     });
     this.player.showOverlay({
@@ -860,7 +865,7 @@ export class Room {
         if (signal.aborted) throw abortError();
         try {
           const response = await fetch(
-            `/api/videos/${encodeURIComponent(this.video.id)}/file`,
+            appUrl(`/api/videos/${encodeURIComponent(this.video.id)}/file`),
             {
               headers: { Range: `bytes=${start}-${end}` },
               signal,

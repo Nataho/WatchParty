@@ -260,7 +260,7 @@ async function renderHost(token) {
         <h1>Pick a movie</h1>
         <p class="muted">
           Files come from the <code>videos</code> folder on the server. Add a movie here, or create series and
-          season folders in <a href="/admin" target="_blank" rel="noopener">/admin</a>.
+          season folders in <a href="./admin" target="_blank" rel="noopener">the admin page</a>.
         </p>
       </div>
 

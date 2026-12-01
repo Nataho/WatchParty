@@ -1,3 +1,4 @@
+import { appUrl } from './base.js';
 import { escapeHtml, formatBytes, formatSpeed, icon } from './ui.js';
 import { folderOptionsHtml } from './folders.js';
 import { cancelUpload, uploadFile, validateUploadFile } from './upload.js';
@@ -42,7 +43,7 @@ export class UploadDialog {
             ${folderOptionsHtml(this.folders, this.defaultFolder, { rootLabel: 'All movies (root)' })}
           </select>
         </label>
-        <p class="fine-print">Create series and season folders in <a href="/admin" target="_blank" rel="noopener">/admin</a>.</p>
+        <p class="fine-print">Create series and season folders in <a href="./admin" target="_blank" rel="noopener">the admin page</a>.</p>
 
         <label class="upload-drop" id="upload-drop">
           <span class="upload-drop-icon">${icon('download')}</span>
@@ -239,7 +240,7 @@ export class UploadDialog {
 
 async function loadFolders() {
   try {
-    const response = await fetch('/api/folders', { cache: 'no-store' });
+    const response = await fetch(appUrl('/api/folders'), { cache: 'no-store' });
     if (!response.ok) return [];
     const data = await response.json();
     return Array.isArray(data.folders) ? data.folders : [];

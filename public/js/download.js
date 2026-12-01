@@ -1,3 +1,4 @@
+import { appUrl } from './base.js';
 import * as db from './db.js';
 
 export const CHUNK_SIZE = 8 * 1024 * 1024;
@@ -156,7 +157,7 @@ async function fetchChunk(videoId, index, length, signal) {
 
   let response;
   try {
-    response = await fetch(`/api/videos/${encodeURIComponent(videoId)}/file`, {
+    response = await fetch(appUrl(`/api/videos/${encodeURIComponent(videoId)}/file`), {
       method: 'GET',
       headers: { Range: `bytes=${start}-${end}` },
       signal,

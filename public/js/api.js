@@ -1,3 +1,5 @@
+import { appUrl } from './base.js';
+
 export class ApiError extends Error {
   constructor(message, status = 0) {
     super(message);
@@ -9,7 +11,7 @@ export class ApiError extends Error {
 async function request(path, { method = 'GET', body, signal } = {}) {
   let response;
   try {
-    response = await fetch(path, {
+    response = await fetch(appUrl(path), {
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,

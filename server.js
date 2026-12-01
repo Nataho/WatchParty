@@ -25,6 +25,12 @@ const PORT = Number(process.env.PORT || 3210);
 const HOST = process.env.HOST || '0.0.0.0';
 const OPEN_BROWSER = !process.argv.includes('--no-open') && process.env.NO_OPEN !== '1';
 const EPISODE_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const BASE_PATH = normalizeBasePath(process.env.WATCHPARTY_BASE_PATH);
+const PUBLIC_URL = normalizePublicUrl(process.env.WATCHPARTY_PUBLIC_URL, BASE_PATH);
+const BASE_HREF = `${BASE_PATH || ''}/`;
+const PUBLIC_CONFIG = { basePath: BASE_PATH, publicUrl: PUBLIC_URL };
+const INDEX_HTML = injectBase(fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'));
+const ADMIN_HTML = injectBase(fs.readFileSync(path.join(PUBLIC_DIR, 'admin.html'), 'utf8'));
 
 fs.mkdirSync(VIDEOS_DIR, { recursive: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -50,6 +56,12 @@ await uploads.init();
 const app = express();
 app.set('trust proxy', true);
 app.disable('x-powered-by');
+if (BASE_PATH) {
+  app.use((req, _res, next) => {
+    req.url = stripBasePath(req.url);
+    next();
+  });
+}
 app.use(express.json({ limit: '128kb' }));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -293,7 +305,7 @@ app.post('/api/admin/login', async (req, res) => {
 app.post('/api/admin/logout', (req, res) => {
   const token = getCookie(req, 'wp_admin');
   adminAuth.destroySession(token);
-  res.clearCookie('wp_admin', { path: '/' });
+  res.clearCookie('wp_admin', { path: BASE_PATH || '/' });
   res.json({ ok: true });
 });
 
@@ -390,14 +402,16 @@ app.post('/api/admin/password', async (req, res, next) => {
 
 // ---------- admin page + static app ----------
 
-app.get('/admin', (req, res) => {
+function sendHtml(res, html) {
   res.setHeader('Cache-Control', 'no-store');
-  res.sendFile(path.join(PUBLIC_DIR, 'admin.html'));
-});
+  res.type('html').send(html);
+}
+
+app.get(['/', '/index.html'], (req, res) => sendHtml(res, INDEX_HTML));
+app.get(['/admin', '/admin.html'], (req, res) => sendHtml(res, ADMIN_HTML));
 
 app.use(
   express.static(PUBLIC_DIR, {
-    extensions: ['html'],
     setHeaders: (res, filePath) => {
       if (/\.(?:html|js|css)$/i.test(filePath)) {
         res.setHeader('Cache-Control', 'no-cache');
@@ -407,7 +421,7 @@ app.use(
 );
 
 app.get('/party/:code', (req, res) => {
-  res.redirect(`/#/party/${String(req.params.code || '').toUpperCase()}`);
+  res.redirect(`${BASE_PATH || ''}/#/party/${String(req.params.code || '').toUpperCase()}`);
 });
 
 app.use('/api', (req, res) => {
@@ -432,10 +446,23 @@ app.use((err, req, res, next) => {
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({
-  server,
-  path: '/ws',
+  noServer: true,
   maxPayload: 64 * 1024,
   perMessageDeflate: false,
+});
+
+server.on('upgrade', (req, socket, head) => {
+  const url = stripBasePath(req.url || '');
+  const pathname = url.split('?')[0];
+
+  if (pathname !== '/ws') {
+    socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    return;
+  }
+
+  socket.on('error', () => socket.destroy());
+  req.url = url;
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
 });
 
 wss.on('connection', (ws) => hub.handleConnection(ws));
@@ -451,19 +478,22 @@ server.on('error', (err) => {
 
 server.listen(PORT, HOST, () => {
   const urls = lanUrls(PORT);
+  const localUrl = `http://localhost:${PORT}${BASE_HREF}`;
   console.log('');
   console.log('  Watch Party is running');
-  console.log(`  Local:    http://localhost:${PORT}`);
+  console.log(`  Local:    ${localUrl}`);
+  if (BASE_PATH) console.log(`  Base:     ${BASE_PATH}`);
+  if (PUBLIC_URL) console.log(`  Public:   ${PUBLIC_URL}/`);
   for (const item of urls) {
-    console.log(`  Network:  ${item.url}  (${item.name})`);
+    console.log(`  Network:  ${item.url}${BASE_HREF}  (${item.name})`);
   }
-  console.log(`  Admin:    http://localhost:${PORT}/admin`);
+  console.log(`  Admin:    ${localUrl}admin`);
   console.log(`  Videos:   ${VIDEOS_DIR}`);
   console.log(`  Data:     ${DATA_DIR}`);
   console.log('');
   if (adminAuth.isDefaultPassword()) {
     console.log(
-      `  Admin login: ${DEFAULT_ADMIN_USERNAME} / ${DEFAULT_ADMIN_PASSWORD} - change it in /admin.`,
+      `  Admin login: ${DEFAULT_ADMIN_USERNAME} / ${DEFAULT_ADMIN_PASSWORD} - change it in the admin page.`,
     );
     console.log('');
   }
@@ -472,7 +502,7 @@ server.listen(PORT, HOST, () => {
   console.log('');
 
   if (OPEN_BROWSER && process.platform === 'win32') {
-    exec(`start "" "http://localhost:${PORT}"`, { windowsHide: true }, () => {});
+    exec(`start "" "${localUrl}"`, { windowsHide: true }, () => {});
   }
 });
 
@@ -524,6 +554,70 @@ function buildPartyQueue(video) {
   return items;
 }
 
+function normalizeBasePath(value) {
+  let raw = String(value || '').trim();
+  if (!raw || raw === '/') return '';
+
+  raw = raw.replace(/\/+$/, '');
+  if (!raw.startsWith('/')) raw = `/${raw}`;
+
+  const segments = raw.split('/').filter(Boolean);
+  if (
+    !segments.length ||
+    segments.some((segment) => segment === '.' || segment === '..' || !/^[A-Za-z0-9._~-]+$/.test(segment))
+  ) {
+    throw new Error('WATCHPARTY_BASE_PATH must be a URL path such as /watchparty.');
+  }
+
+  return `/${segments.join('/')}`;
+}
+
+function normalizePublicUrl(value, basePath) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('WATCHPARTY_PUBLIC_URL must be a full http:// or https:// URL.');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('WATCHPARTY_PUBLIC_URL must use http:// or https://.');
+  }
+  if (url.search || url.hash) {
+    throw new Error('WATCHPARTY_PUBLIC_URL must not include a query string or hash.');
+  }
+
+  const pathname = url.pathname.replace(/\/+$/, '') || '/';
+  if (basePath) {
+    if (pathname !== basePath) {
+      throw new Error('WATCHPARTY_PUBLIC_URL must end with WATCHPARTY_BASE_PATH.');
+    }
+  } else if (pathname !== '/') {
+    throw new Error('WATCHPARTY_PUBLIC_URL must be an origin when WATCHPARTY_BASE_PATH is empty.');
+  }
+
+  url.pathname = pathname;
+  return url.href.replace(/\/$/, '');
+}
+
+function stripBasePath(url) {
+  if (!BASE_PATH || !url) return url;
+  if (url === BASE_PATH) return '/';
+  if (url.startsWith(`${BASE_PATH}?`)) return `/${url.slice(BASE_PATH.length)}`;
+  if (url.startsWith(`${BASE_PATH}/`)) return url.slice(BASE_PATH.length);
+  return url;
+}
+
+function injectBase(html) {
+  if (!html.includes('<head>')) throw new Error('The app HTML has no <head> block.');
+  const config = JSON.stringify(PUBLIC_CONFIG).replaceAll('<', '\\u003c');
+  const injection = `<base href="${BASE_HREF}">
+    <script>window.__WATCHPARTY__ = ${config};</script>`;
+  return html.replace('<head>', `<head>\n    ${injection}`);
+}
+
 function getCookie(req, name) {
   const header = req.headers.cookie;
   if (!header) return null;
@@ -543,7 +637,7 @@ function setAdminCookie(req, res, token) {
     httpOnly: true,
     sameSite: 'strict',
     secure: Boolean(req.secure),
-    path: '/',
+    path: BASE_PATH || '/',
     maxAge: 12 * 60 * 60 * 1000,
   });
 }

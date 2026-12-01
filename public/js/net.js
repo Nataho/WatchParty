@@ -1,3 +1,5 @@
+import { socketUrl } from './base.js';
+
 export class PartySocket {
   constructor({ code, role, token = null, name, clientId, onEvent }) {
     this.code = String(code || '').toUpperCase();
@@ -29,8 +31,7 @@ export class PartySocket {
       return;
     }
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    const ws = new WebSocket(socketUrl('ws'));
     this.ws = ws;
 
     ws.addEventListener('open', () => {

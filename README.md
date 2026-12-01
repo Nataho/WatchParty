@@ -208,9 +208,73 @@ movie; downloading does not.
     send the ZeroTier URL manually. Otherwise guests receive the Wi-Fi address, which may not be
     reachable for them.
   - Guests on the same Wi-Fi should use the `192.168.x.x` link.
+- Set `WATCHPARTY_PUBLIC_URL` when the host opens the app locally but invite links should use a
+  public tunnel or reverse-proxy URL.
 - For remote friends, use ZeroTier or Tailscale on both sides. Tailscale Funnel is public and
   bandwidth-limited; it is not suitable for multi-GB video.
 - On the first LAN run, allow Node through Windows Firewall on Private networks.
+
+## Subpath hosting and reverse proxies
+
+The app runs at `/` by default. It can also live under a path such as `/watchparty` on a shared
+hostname, alongside other services.
+
+Set both variables on the server:
+
+```sh
+WATCHPARTY_BASE_PATH=/watchparty
+WATCHPARTY_PUBLIC_URL=https://host.example.com/watchparty
+```
+
+- `WATCHPARTY_BASE_PATH` is the URL path the browser sees. It must start with `/`.
+- `WATCHPARTY_PUBLIC_URL` is the full public app URL and must end with the base path. It is used for
+  invite links.
+- Both are optional. Leave them unset for root hosting.
+
+The server accepts requests both with and without the prefix, so it works with proxies that strip
+the prefix and with proxies that preserve it. The browser assets, API calls, video streams, and
+WebSocket all use the configured base path.
+
+Tailscale Serve/Funnel strips the prefix:
+
+```sh
+WATCHPARTY_BASE_PATH=/watchparty \
+WATCHPARTY_PUBLIC_URL=https://phone.tailnet.ts.net/watchparty \
+sh start.sh
+
+tailscale funnel --bg --set-path=/watchparty 3210
+```
+
+Caddy with `handle_path`:
+
+```caddy
+handle_path /watchparty* {
+    reverse_proxy 127.0.0.1:3210
+}
+```
+
+Nginx, with the trailing slash on `proxy_pass` to strip the prefix:
+
+```nginx
+location = /watchparty {
+    return 301 /watchparty/;
+}
+
+location /watchparty/ {
+    proxy_pass http://127.0.0.1:3210/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_buffering off;
+    proxy_request_buffering off;
+}
+```
+
+The proxy must forward WebSocket upgrades. For video streaming, do not enable response buffering or
+caching in front of `/api/`. The app sets the admin cookie path to the base path, so multiple
+WatchParty instances can share one hostname without sharing admin sessions.
 
 ## Cache
 
@@ -251,6 +315,9 @@ exact paths are printed in the deployment log and by the server at startup.
 - Put MP4s in the media folder, or use the app's **/admin** upload page at `http://<phone-ip>:3210/admin`.
 - Override the locations with `WATCHPARTY_VIDEOS_DIR` and `WATCHPARTY_DATA_DIR` in the deployment's
   environment. Use absolute paths.
+- To serve it under a path, set `WATCHPARTY_BASE_PATH` and `WATCHPARTY_PUBLIC_URL` in the deployment
+  environment. HomeDroid's own Tailscale Funnel switch publishes the dashboard on `8800`, not this
+  app, so use Cloudflare Tunnel or another path-aware proxy for a public `/watchparty` route.
 - If you rename the deployment, set those environment variables to keep using the old folders.
 - Deleting the deployment removes its app folder but leaves the sibling media and data folders.
 - No wake lock is needed; HomeDroid's supervisor keeps the deployment running.
@@ -301,6 +368,10 @@ bash start-termux.sh
   guest could take over. **End party** saves the exact position.
 - **A guest has no sound**: Chrome may block autoplay until a click. The guest can press
   **Join playback** on the video.
+- **Blank page or missing assets under `/watchparty`**: set `WATCHPARTY_BASE_PATH=/watchparty` and
+  restart. The proxy path alone is not enough, and the path must match exactly.
+- **Party joins fail behind a reverse proxy**: forward WebSocket upgrades (`Upgrade` and
+  `Connection` headers), and do not put the app behind a path without setting the base path.
 - **Admin login fails**: default is `admin` / `admin123`. If it was changed and forgotten, stop the
   server, delete `config.json` from the data folder, and restart to restore the default.
 
@@ -319,6 +390,7 @@ lib/disk.js               disk-space helper
 public/                   watch party UI
 public/admin.html         admin page
 public/js/admin.js        admin UI
+public/js/base.js         base-path URL helpers
 public/js/upload.js       resumable uploader
 public/js/upload-ui.js    upload dialog
 public/js/vote-ui.js      seek vote dialog

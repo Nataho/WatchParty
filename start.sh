@@ -45,6 +45,12 @@ mkdir -p "$WATCHPARTY_DATA_DIR" "$WATCHPARTY_VIDEOS_DIR"
 
 echo ""
 echo "Starting Watch Party on port ${PORT:-3210}."
+if [ -n "${WATCHPARTY_BASE_PATH:-}" ]; then
+  echo "  Base:   $WATCHPARTY_BASE_PATH"
+fi
+if [ -n "${WATCHPARTY_PUBLIC_URL:-}" ]; then
+  echo "  Public: $WATCHPARTY_PUBLIC_URL"
+fi
 echo "  Videos: $WATCHPARTY_VIDEOS_DIR"
 echo "  Data:   $WATCHPARTY_DATA_DIR"
 echo ""

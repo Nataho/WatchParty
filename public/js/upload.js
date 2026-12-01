@@ -1,3 +1,5 @@
+import { appUrl } from './base.js';
+
 const STORAGE_PREFIX = 'wp-upload:';
 const FALLBACK_CHUNK = 2 * 1024 * 1024;
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm']);
@@ -78,7 +80,7 @@ export async function uploadFile(file, { folder = '', onProgress, onUploadId, si
       if (signal?.aborted) throw abortError();
       try {
         const response = await fetch(
-          `/api/uploads/${encodeURIComponent(id)}?offset=${offset}`,
+          appUrl(`/api/uploads/${encodeURIComponent(id)}?offset=${offset}`),
           {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/octet-stream' },
@@ -205,7 +207,7 @@ function clearSessionsFor(id) {
 async function jsonRequest(path, options = {}) {
   let response;
   try {
-    response = await fetch(path, {
+    response = await fetch(appUrl(path), {
       ...options,
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
